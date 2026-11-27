@@ -11,6 +11,22 @@ function cloneState(state) {
   };
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_ECHO_LENGTH = 30;
+// C0 controls, DEL, C1 controls, and bidi embedding/override/isolate/mark characters.
+const UNSAFE_CHARS = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+function isIsoDate(value) {
+  return typeof value === "string" && ISO_DATE.test(value);
+}
+
+/** Removes control/bidi characters and truncates to MAX_ECHO_LENGTH code points plus "…". */
+function sanitizeForMessage(raw) {
+  const chars = Array.from(raw.replace(UNSAFE_CHARS, ""));
+  if (chars.length <= MAX_ECHO_LENGTH) return chars.join("");
+  return chars.slice(0, MAX_ECHO_LENGTH).join("") + "…";
+}
+
 function reject(state, reasonCode, message, event) {
   return {
     status: "REJECTED",
@@ -36,11 +52,21 @@ export function register(state, eventId, rawCode, today) {
   // 2. Code format
   const code = normalizeCode(rawCode);
   if (!validateCode(code)) {
-    const typed = typeof rawCode === "string" ? rawCode : "";
+    const typed = typeof rawCode === "string" ? sanitizeForMessage(rawCode) : "";
     return reject(
       state,
       "INVALID_CODE",
       `Invalid participant code "${typed}". Expected format S-123.`,
+      event
+    );
+  }
+
+  // 3a. Dates must be well-formed before comparing (fail closed)
+  if (!isIsoDate(today) || !isIsoDate(event.deadline)) {
+    return reject(
+      state,
+      "INVALID_DATE",
+      `Cannot check the deadline for ${event.name}: dates must be in YYYY-MM-DD format.`,
       event
     );
   }

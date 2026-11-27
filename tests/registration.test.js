@@ -6,9 +6,11 @@ const TODAY = "2026-11-28";
 
 // Calls register and, for rejections, asserts the state is unchanged
 // (both the input object and the returned state deep-equal the snapshot).
-function call(state, eventId, rawCode) {
+// Pass `today` explicitly (even undefined) to override TODAY.
+function call(state, eventId, rawCode, ...rest) {
+  const today = rest.length > 0 ? rest[0] : TODAY;
   const before = structuredClone(state);
-  const result = register(state, eventId, rawCode, TODAY);
+  const result = register(state, eventId, rawCode, today);
   expect(state).toEqual(before); // input never mutated
   if (result.status === "REJECTED") {
     expect(result.state).toEqual(before);
@@ -16,73 +18,69 @@ function call(state, eventId, rawCode) {
   return result;
 }
 
-describe("register – sequential scenario (T1–T8, T10 share state)", () => {
-  let state = createSampleData();
+// Builds the state after T1 (E1 S-103 registered, so E1 is full).
+function stateAfterT1() {
+  const r = register(createSampleData(), "E1", "S-103", TODAY);
+  expect(r.status).toBe("REGISTERED");
+  return r.state;
+}
 
+describe("register – scenario T1–T10 (each test builds its own state)", () => {
   it("T1: E1 S-103 -> REGISTERED, seatsLeft 0", () => {
-    const r = call(state, "E1", "S-103");
+    const r = call(createSampleData(), "E1", "S-103");
     expect(r.status).toBe("REGISTERED");
     expect(r.reasonCode).toBe("REGISTERED");
     expect(r.seatsLeft).toBe(0);
     expect(r.state.events.find((e) => e.id === "E1").registered).toContain("S-103");
-    state = r.state;
   });
 
   it("T2: E1 S-103 again -> DUPLICATE", () => {
-    const r = call(state, "E1", "S-103");
+    const r = call(stateAfterT1(), "E1", "S-103");
     expect(r.status).toBe("REJECTED");
     expect(r.reasonCode).toBe("DUPLICATE");
-    state = r.state;
   });
 
   it("T3: E1 S-104 -> EVENT_FULL", () => {
-    const r = call(state, "E1", "S-104");
+    const r = call(stateAfterT1(), "E1", "S-104");
     expect(r.status).toBe("REJECTED");
     expect(r.reasonCode).toBe("EVENT_FULL");
-    state = r.state;
   });
 
   it("T4: E2 S-105 -> EVENT_FULL", () => {
-    const r = call(state, "E2", "S-105");
+    const r = call(createSampleData(), "E2", "S-105");
     expect(r.status).toBe("REJECTED");
     expect(r.reasonCode).toBe("EVENT_FULL");
-    state = r.state;
   });
 
   it("T5: E3 S-106 -> REGISTRATION_CLOSED", () => {
-    const r = call(state, "E3", "S-106");
+    const r = call(createSampleData(), "E3", "S-106");
     expect(r.status).toBe("REJECTED");
     expect(r.reasonCode).toBe("REGISTRATION_CLOSED");
-    state = r.state;
   });
 
   it('T6: E4 "" -> INVALID_CODE', () => {
-    const r = call(state, "E4", "");
+    const r = call(createSampleData(), "E4", "");
     expect(r.status).toBe("REJECTED");
     expect(r.reasonCode).toBe("INVALID_CODE");
-    state = r.state;
   });
 
   it('T7: E4 "S-12" -> INVALID_CODE', () => {
-    const r = call(state, "E4", "S-12");
+    const r = call(createSampleData(), "E4", "S-12");
     expect(r.status).toBe("REJECTED");
     expect(r.reasonCode).toBe("INVALID_CODE");
     expect(r.message).toContain("S-12");
-    state = r.state;
   });
 
   it('T8: E4 "<script>alert(1)</script>" -> INVALID_CODE', () => {
     const input = "<script>alert(1)</script>";
-    const r = call(state, "E4", input);
+    const r = call(createSampleData(), "E4", input);
     expect(r.status).toBe("REJECTED");
     expect(r.reasonCode).toBe("INVALID_CODE");
     expect(r.message).toContain(input);
-    state = r.state;
   });
 
   it('T9: fresh sample data, E1 " s-107 " -> REGISTERED as "S-107"', () => {
-    const fresh = createSampleData();
-    const r = call(fresh, "E1", " s-107 ");
+    const r = call(createSampleData(), "E1", " s-107 ");
     expect(r.status).toBe("REGISTERED");
     expect(r.seatsLeft).toBe(0);
     const e1 = r.state.events.find((e) => e.id === "E1");
@@ -90,19 +88,56 @@ describe("register – sequential scenario (T1–T8, T10 share state)", () => {
   });
 
   it("T10: E4 S-108 -> REGISTERED (deadline day is open)", () => {
-    const r = call(state, "E4", "S-108");
+    const r = call(createSampleData(), "E4", "S-108");
     expect(r.status).toBe("REGISTERED");
     expect(r.seatsLeft).toBe(9);
     expect(r.state.events.find((e) => e.id === "E4").registered).toEqual(["S-108"]);
-    state = r.state;
   });
 });
 
 describe("register – additional checks", () => {
-  it("unknown event -> UNKNOWN_EVENT, state unchanged", () => {
-    const s = createSampleData();
-    const r = call(s, "E99", "S-100");
+  it("unknown event -> UNKNOWN_EVENT, seatsLeft null, state unchanged", () => {
+    const r = call(createSampleData(), "E99", "S-100");
     expect(r.reasonCode).toBe("UNKNOWN_EVENT");
+    expect(r.seatsLeft).toBeNull();
+  });
+
+  it("today undefined -> INVALID_DATE, state unchanged", () => {
+    const r = call(createSampleData(), "E4", "S-108", undefined);
+    expect(r.status).toBe("REJECTED");
+    expect(r.reasonCode).toBe("INVALID_DATE");
+  });
+
+  it("malformed event deadline -> INVALID_DATE", () => {
+    const s = createSampleData();
+    s.events[3].deadline = "28.11.2026";
+    const r = call(s, "E4", "S-108");
+    expect(r.reasonCode).toBe("INVALID_DATE");
+  });
+
+  it('E4 with today "2026-11-29" -> REGISTRATION_CLOSED', () => {
+    const r = call(createSampleData(), "E4", "S-108", "2026-11-29");
+    expect(r.status).toBe("REJECTED");
+    expect(r.reasonCode).toBe("REGISTRATION_CLOSED");
+  });
+
+  it("100000-character code -> INVALID_CODE with a short message", () => {
+    const r = call(createSampleData(), "E4", "A".repeat(100000));
+    expect(r.reasonCode).toBe("INVALID_CODE");
+    expect(r.message.length).toBeLessThan(120);
+    expect(r.message).toContain("A".repeat(30) + "…");
+  });
+
+  it("INVALID_CODE message strips control and bidi characters", () => {
+    const r = call(createSampleData(), "E4", "ab\u0000\u001F\u202E\u2066cd");
+    expect(r.reasonCode).toBe("INVALID_CODE");
+    expect(r.message).toContain('"abcd"');
+  });
+
+  it('" s-101 " on E1 -> DUPLICATE', () => {
+    const r = call(createSampleData(), "E1", " s-101 ");
+    expect(r.status).toBe("REJECTED");
+    expect(r.reasonCode).toBe("DUPLICATE");
   });
 
   it("every rejected call leaves state deep-equal to before", () => {

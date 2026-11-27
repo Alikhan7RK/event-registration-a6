@@ -41,7 +41,8 @@ register(state, eventId, rawCode, today)
 | # | Condition | reasonCode |
 |---|-----------|------------|
 | 1 | Event id not found | `UNKNOWN_EVENT` |
-| 2 | Code = trim + uppercase of input; does not match `/^S-\d{3}$/` (message repeats what the user typed) | `INVALID_CODE` |
+| 2 | Code = trim + uppercase of input; does not match `/^S-\d{3}$/` (message repeats what the user typed, with control/bidi characters removed and cut to 30 characters + "…") | `INVALID_CODE` |
+| 3a | `today` or the event's `deadline` is not a `YYYY-MM-DD` string (fails closed; state unchanged) | `INVALID_DATE` |
 | 3 | `today > deadline` (the deadline day itself is open) | `REGISTRATION_CLOSED` |
 | 4 | Code already registered for the event | `DUPLICATE` |
 | 5 | Registered count `>=` capacity | `EVENT_FULL` |
@@ -59,4 +60,6 @@ register(state, eventId, rawCode, today)
 ## Security
 
 The UI writes all values with `textContent` / DOM APIs; user input is never inserted with `innerHTML`.
+The participant code input has `maxlength="20"`, and the `INVALID_CODE` message strips control and
+bidi characters from the echoed input and truncates it to 30 characters.
 State lives in memory only; "Reset data" restores the sample data.
