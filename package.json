@@ -1,0 +1,14 @@
+{
+  "name": "event-registration-a6",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}
